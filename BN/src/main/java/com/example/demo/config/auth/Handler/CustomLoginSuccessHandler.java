@@ -2,14 +2,13 @@ package com.example.demo.config.auth.Handler;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
-import com.example.demo.config.auth.jwt.JwtProperties;
+import com.example.demo.config.auth.jwt.AuthCookies;
 import com.example.demo.config.auth.jwt.JwtTokenProvider;
 import com.example.demo.config.auth.jwt.TokenInfo;
-import com.example.demo.config.auth.redis.RedisUtil;
+import com.example.demo.config.auth.jwt.RefreshTokenService;
 import com.example.demo.domain.user.entity.JwtToken;
 import com.example.demo.domain.user.repository.JwtTokenRepository;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,7 +27,7 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
 	@Autowired
 	private JwtTokenRepository jwtTokenRepository;
 	@Autowired
-	private RedisUtil redisUtil;
+	private RefreshTokenService refreshTokenService;
 
 	@Override
 	public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
@@ -38,10 +37,8 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
 
 		//TOKEN 쿠키로 전달
 		TokenInfo tokenInfo = jwtTokenProvider.generateToken(authentication);
-		Cookie cookie = new Cookie(JwtProperties.ACCESS_TOKEN_COOKIE_NAME,tokenInfo.getAccessToken());
-		cookie.setMaxAge(JwtProperties.ACCESS_TOKEN_EXPIRATION_TIME / 1000);
-		cookie.setPath("/");
-		response.addCookie(cookie);
+		AuthCookies.addAccessToken(response, tokenInfo.getAccessToken());
+		AuthCookies.addRefreshToken(response, tokenInfo.getRefreshToken());
 
 		//JWTTOKEN DB 저장
 		JwtToken jwtToken = new JwtToken();
@@ -52,13 +49,7 @@ public class CustomLoginSuccessHandler implements AuthenticationSuccessHandler {
 		jwtTokenRepository.save(jwtToken);
 
 		//REDIS 에 REFRESH 저장
-		Cookie useridCookie = new Cookie("userid",authentication.getName());
-        useridCookie.setMaxAge(JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME / 1000);
-        useridCookie.setPath("/");
-		response.addCookie(useridCookie);
-        redisUtil.setDataExpire("RT:" + authentication.getName(),
-                tokenInfo.getRefreshToken(),
-                JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME / 1000);
+		refreshTokenService.save(authentication.getName(), tokenInfo.getRefreshToken());
 
 		response.sendRedirect(request.getContextPath()+"/");
 

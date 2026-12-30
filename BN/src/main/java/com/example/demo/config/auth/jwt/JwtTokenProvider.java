@@ -74,42 +74,45 @@ public class JwtTokenProvider {
         String authorities = authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .collect(Collectors.joining(","));
-        long now = (new Date()).getTime();
 
-        // role 클레임 추가
-        String role = authentication.getAuthorities().iterator().next().getAuthority();
-
-        // JWT Claims 생성
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("userid", authentication.getName());
-        claims.put("role", role);         // 핵심 추가 (ROLE_USER / ROLE_ADMIN 등)
-        claims.put("auth", authorities);  // 기존 auth 필드도 유지
-
-        // Access Token 생성 (여기서 받아서 user 정보 넘겨도 됨)
-        Date accessTokenExpiresIn = new Date(now + JwtProperties.ACCESS_TOKEN_EXPIRATION_TIME); // 60초후 만료
-        String accessToken = Jwts.builder()
-                .setSubject(authentication.getName())
-                .addClaims(claims)
-                .setExpiration(accessTokenExpiresIn)
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
-
-        // Refresh Token 생성
-        String refreshToken = Jwts.builder()
-                .setSubject(authentication.getName())
-                .claim("userid", authentication.getName())
-                .setExpiration(new Date(now + JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME))
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
-
-        System.out.println("JwtTokenProvider.generateToken.accessToken : " + accessToken);
-        System.out.println("JwtTokenProvider.generateToken.refreshToken : " + refreshToken);
+        String accessToken = createAccessToken(authentication.getName(), authorities);
+        String refreshToken = createRefreshToken(authentication.getName());
 
         return TokenInfo.builder()
                 .grantType("Bearer")
                 .accessToken(accessToken)
                 .refreshToken(refreshToken)
                 .build();
+    }
+
+    // authorities: 쉼표로 구분한 권한 목록 (ROLE_USER 등)
+    public String createAccessToken(String userid, String authorities) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("userid", userid);
+        claims.put("role", authorities.split(",")[0]);
+        claims.put("auth", authorities);
+
+        return Jwts.builder()
+                .setSubject(userid)
+                .addClaims(claims)
+                .setExpiration(new Date(System.currentTimeMillis() + JwtProperties.ACCESS_TOKEN_EXPIRATION_TIME))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    public String createRefreshToken(String userid) {
+        return Jwts.builder()
+                .setId(UUID.randomUUID().toString()) // 같은 초에 발급해도 값이 겹치지 않게
+                .setSubject(userid)
+                .claim("userid", userid)
+                .setExpiration(new Date(System.currentTimeMillis() + JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    // 서명과 만료를 모두 확인한 클레임. 문제가 있으면 JwtException 발생
+    public Claims parseValidClaims(String token) {
+        return Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
     }
 
     // JWT 토큰을 복호화하여 토큰에 들어있는 정보를 꺼내는 메서드
@@ -151,7 +154,6 @@ public class JwtTokenProvider {
         }
         PrincipalDetails principalDetails = new PrincipalDetails(user);
 
-        System.out.println("JwtTokenProvider.getAuthentication UseridPasswordAuthenticationToken : " + accessToken);
         UsernamePasswordAuthenticationToken useridPasswordAuthenticationToken =
                 new UsernamePasswordAuthenticationToken(principalDetails, "", authorities);
         return useridPasswordAuthenticationToken;
@@ -183,11 +185,6 @@ public class JwtTokenProvider {
             log.info("JWT claims string is empty.", e);
         }
         return false;
-    }
-
-    public Date getExpiration(String token) {
-        return Jwts.parserBuilder().setSigningKey(key).build()
-                .parseClaimsJws(token).getBody().getExpiration();
     }
 
 }

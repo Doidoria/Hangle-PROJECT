@@ -34,6 +34,11 @@ public class RedisUtil {
         redisTemplate.opsForValue().set(key, value, duration, TimeUnit.SECONDS);
     }
 
+    // 키가 없을 때만 저장. 저장했으면 true
+    public boolean setIfAbsent(String key, String value, long duration) {
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, value, duration, TimeUnit.SECONDS));
+    }
+
     // 추가: Map 데이터를 JSON 문자열로 변환하여 저장
     public void setDataExpire(String key, Map<String, String> value, long duration) {
         try {
