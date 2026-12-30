@@ -99,7 +99,6 @@ const Setting = () => {
         }).then(() => {
           // 쿠키 삭제 (클라이언트 쪽에서도 확실히 정리)
           document.cookie = "access-token=; path=/; max-age=0; sameSite=None; secure=false";
-          document.cookie = "userid=; path=/; max-age=0; sameSite=None; secure=false";
           window.location.href = '/login';
         });
       }
@@ -152,7 +151,6 @@ const Setting = () => {
       }).then(() => {
         // 클라이언트 쿠키 정리
         document.cookie = "access-token=; path=/; max-age=0;";
-        document.cookie = "userid=; path=/; max-age=0;";
         localStorage.clear();
         window.location.href = "/login";
       });

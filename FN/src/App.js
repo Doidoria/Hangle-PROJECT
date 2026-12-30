@@ -37,7 +37,7 @@ function App() {
             <Route path="/competitions/:id" element={<CompetitionDetail />} />
             <Route path="/competitions/:id/edit" element={<CompetitionCreate />} />
             <Route path="/competitions/list" element={<ProtectedRoute><CompetitionList /></ProtectedRoute>} />
-            <Route path="/competitions/new" element={<ProtectedRoute><CompetitionCreate /></ProtectedRoute>} />
+            <Route path="/competitions/new" element={<ProtectedRoute requiredRole="MANAGER"><CompetitionCreate /></ProtectedRoute>} />
             <Route path="/leaderboard" element={<Leaderboard />} />
           </Route>
 

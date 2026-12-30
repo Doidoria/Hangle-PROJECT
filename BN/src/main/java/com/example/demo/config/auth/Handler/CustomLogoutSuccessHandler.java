@@ -4,8 +4,9 @@ import java.io.IOException;
 import java.util.Arrays;
 
 
+import com.example.demo.config.auth.jwt.AuthCookies;
 import com.example.demo.config.auth.jwt.JwtProperties;
-import com.example.demo.config.auth.redis.RedisUtil;
+import com.example.demo.config.auth.jwt.RefreshTokenService;
 import com.example.demo.config.auth.service.PrincipalDetails;
 import com.example.demo.domain.user.repository.JwtTokenRepository;
 import jakarta.servlet.ServletException;
@@ -35,7 +36,7 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
 	private JwtTokenRepository jwtTokenRepository;
 
 	@Autowired
-	private RedisUtil redisUtil;
+	private RefreshTokenService refreshTokenService;
 
 	@Override
 	@Transactional(rollbackFor = Exception.class)
@@ -51,20 +52,15 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
             userid = principal.getUser().getUserid();
         }
 
-//        Cookie useridCookie = new Cookie("userid",null);
-//        useridCookie.setMaxAge(0);
-//        useridCookie.setPath("/");
-//        response.addCookie(useridCookie);
         if (userid != null) {
-            redisUtil.delete("RT:" + userid);
+            refreshTokenService.revoke(userid);
             log.info("[LOGOUT] Redis RefreshToken 삭제 완료 → " + userid);
         }
 
         //-----------------------------------
-        //발급받은 ACCESS-TOKEN 쿠키제거
+        //발급받은 토큰 쿠키 제거
         //-----------------------------------
-        clearCookie(response, JwtProperties.ACCESS_TOKEN_COOKIE_NAME);
-        clearCookie(response, "userid");
+        AuthCookies.clear(response);
         clearCookie(response, "JSESSIONID"); // 추가: 컨테이너가 다시 세팅 못 하게 즉시 만료
 
         response.setStatus(HttpServletResponse.SC_OK);

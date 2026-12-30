@@ -1,15 +1,14 @@
 package com.example.demo.config;
 
 import com.example.demo.config.auth.jwt.JwtAuthorizationFilter;
-import com.example.demo.config.auth.jwt.JwtProperties;
 import com.example.demo.config.auth.jwt.JwtTokenProvider;
 import com.example.demo.config.auth.Handler.CustomLoginSuccessHandler;
 import com.example.demo.config.auth.Handler.CustomLogoutHandler;
 import com.example.demo.config.auth.Handler.CustomLogoutSuccessHandler;
 import com.example.demo.config.auth.jwt.TokenInfo;
 import com.example.demo.config.auth.oauth.PrincipalDetailsOAuth2Service;
-import com.example.demo.config.auth.redis.RedisUtil;
-import com.example.demo.domain.user.repository.UserRepository;
+import com.example.demo.config.auth.jwt.AuthCookies;
+import com.example.demo.config.auth.jwt.RefreshTokenService;
 import com.example.demo.global.exceptionHandler.CustomAccessDeniedHandler;
 import com.example.demo.global.exceptionHandler.CustomAuthenticationEntryPoint;
 import lombok.RequiredArgsConstructor;
@@ -17,9 +16,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -45,9 +42,8 @@ public class SecurityConfig {
 	private final CustomLoginSuccessHandler customLoginSuccessHandler;
 	private final CustomLogoutHandler customLogoutHandler;
 	private final CustomLogoutSuccessHandler customLogoutSuccessHandler;
-	private final UserRepository userRepository;
 	private final JwtTokenProvider jwtTokenProvider;
-	private final RedisUtil redisUtil;
+	private final RefreshTokenService refreshTokenService;
     private final PrincipalDetailsOAuth2Service principalDetailsOAuth2Service;
     private final CustomAuthenticationEntryPoint customAuthenticationEntryPoint;
     private final CustomAccessDeniedHandler customAccessDeniedHandler;
@@ -57,7 +53,7 @@ public class SecurityConfig {
 
     @Bean
     public JwtAuthorizationFilter jwtAuthorizationFilter() {
-        return new JwtAuthorizationFilter(userRepository, jwtTokenProvider, redisUtil);
+        return new JwtAuthorizationFilter(jwtTokenProvider, refreshTokenService);
     }
 
 	@Bean
@@ -104,6 +100,7 @@ public class SecurityConfig {
             // 유저 기능 (제출 등)
             auth.requestMatchers(HttpMethod.POST, "/api/competitions/{competitionId}/submit").hasAnyRole("USER","ADMIN","MANAGER");
             // 관리자 대회 권한 설정
+            auth.requestMatchers(HttpMethod.POST, "/api/competitions").hasAnyRole("ADMIN", "MANAGER");
             auth.requestMatchers(HttpMethod.PUT, "/api/competitions/**").hasAnyRole("ADMIN", "MANAGER");
             auth.requestMatchers(HttpMethod.DELETE, "/api/competitions/**").hasRole("ADMIN");
             auth.requestMatchers(HttpMethod.POST, "/api/user/logout").permitAll();
@@ -197,33 +194,15 @@ public class SecurityConfig {
             // 1. JWT 생성
             TokenInfo tokenInfo = jwtTokenProvider.generateToken(authentication);
             // 2. Redis에 Refresh 저장
-            redisUtil.setDataExpire("RT:" + authentication.getName(),
-                    tokenInfo.getRefreshToken(),
-                    JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME / 1000);
-            // 3. 쿠키 생성 (Access + User)
-            ResponseCookie accessCookie = ResponseCookie.from(JwtProperties.ACCESS_TOKEN_COOKIE_NAME, tokenInfo.getAccessToken())
-                    .httpOnly(true)
-                    .secure(true)
-                    .sameSite("None")
-                    .path("/")
-                    .maxAge(JwtProperties.ACCESS_TOKEN_EXPIRATION_TIME / 1000)
-                    .build();
-
-            ResponseCookie userCookie = ResponseCookie.from("userid", authentication.getName())
-                    .httpOnly(true)
-                    .secure(true)
-                    .sameSite("None")
-                    .path("/")
-                    .maxAge(JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME / 1000)
-                    .build();
+            refreshTokenService.save(authentication.getName(), tokenInfo.getRefreshToken());
+            // 3. 쿠키 생성 (Access + Refresh)
+            AuthCookies.addAccessToken(response, tokenInfo.getAccessToken());
+            AuthCookies.addRefreshToken(response, tokenInfo.getRefreshToken());
 
             // React로 username과 함께 리다이렉트
             String redirectUrl = allowedOrigins+"/oauth-success?username="
                     + java.net.URLEncoder.encode(username, java.nio.charset.StandardCharsets.UTF_8)
                     + "&userid=" + java.net.URLEncoder.encode(userid, java.nio.charset.StandardCharsets.UTF_8);
-
-            response.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
-            response.addHeader(HttpHeaders.SET_COOKIE, userCookie.toString());
 
             response.sendRedirect(redirectUrl);
         };

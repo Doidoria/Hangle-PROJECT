@@ -1,14 +1,14 @@
 package com.example.demo.controller;
 
+import com.example.demo.config.auth.jwt.AuthCookies;
 import com.example.demo.config.auth.jwt.JwtProperties;
 import com.example.demo.config.auth.jwt.JwtTokenProvider;
+import com.example.demo.config.auth.jwt.RefreshTokenService;
 import com.example.demo.config.auth.jwt.TokenInfo;
-import com.example.demo.config.auth.redis.RedisUtil;
 import com.example.demo.config.auth.service.PrincipalDetails;
 import com.example.demo.domain.user.dto.UserDto;
 import com.example.demo.domain.user.repository.UserRepository;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -50,7 +50,7 @@ public class UserRestController {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
-    private final RedisUtil redisUtil;
+    private final RefreshTokenService refreshTokenService;
 
     @PostMapping(value = "/join", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, String>> join_post(@Valid @RequestBody UserDto userDto, BindingResult result) {
@@ -131,10 +131,9 @@ public class UserRestController {
 
             //Token 생성
             TokenInfo tokenInfo = jwtTokenProvider.generateToken(authentication);
-            System.out.println("JWT TOKEN : " + tokenInfo);
 
             //REDIS 에 REFRESH 저장
-            redisUtil.save("RT:"+authentication.getName() , tokenInfo.getRefreshToken());
+            refreshTokenService.save(authentication.getName(), tokenInfo.getRefreshToken());
             response.put("state","success");
             response.put("message","로그인에 성공했습니다.");
             response.put("username", user.getUsername());
@@ -142,33 +141,10 @@ public class UserRestController {
             response.put("role", user.getRole());
             response.put("token", tokenInfo.getAccessToken());
 
-            String accessToken = tokenInfo.getAccessToken();
-            String userid = authentication.getName();
-            // Access Token Cookie
-            ResponseCookie accessCookie = ResponseCookie.from(JwtProperties.ACCESS_TOKEN_COOKIE_NAME, accessToken)
-                    .path("/")
-                    .httpOnly(true)
-                    .secure(true)
-                    .sameSite("None")
-                    .maxAge(JwtProperties.ACCESS_TOKEN_EXPIRATION_TIME / 1000)
-                    .build();
+            AuthCookies.addAccessToken(resp, tokenInfo.getAccessToken());
+            AuthCookies.addRefreshToken(resp, tokenInfo.getRefreshToken());
 
-            ResponseCookie userCookie = ResponseCookie.from("userid", userid)
-                    .path("/")
-                    .httpOnly(true)
-                    .secure(true)
-                    .sameSite("None")
-                    .maxAge(JwtProperties.REFRESH_TOKEN_EXPIRATION_TIME / 1000)
-                    .build();
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.add(HttpHeaders.SET_COOKIE, accessCookie.toString());
-            headers.add(HttpHeaders.SET_COOKIE, userCookie.toString());
-
-            return ResponseEntity
-                    .ok()
-                    .headers(headers)
-                    .body(response);
+            return ResponseEntity.ok(response);
 
         }catch(AuthenticationException e){
             System.out.println("인증실패 : " + e.getMessage());
@@ -184,32 +160,13 @@ public class UserRestController {
     }
 
     @PostMapping("/api/user/logout")
-    public ResponseEntity<?> logout(HttpServletResponse resp) {
-        ResponseCookie clearAccess = ResponseCookie.from("access-token", "")
-                .path("/")
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .maxAge(0)
-                .build();
+    public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse resp) {
+        // 쿠키만 지우면 복사된 Refresh Token은 계속 쓸 수 있으므로 Redis에서도 폐기
+        refreshTokenService.revokeByToken(AuthCookies.get(request, JwtProperties.REFRESH_TOKEN_COOKIE_NAME));
+        AuthCookies.clear(resp);
 
-        ResponseCookie clearUserid = ResponseCookie.from("userid", "")
-                .path("/")
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .maxAge(0)
-                .build();
-
-        HttpHeaders headers = new HttpHeaders();
-        headers.add(HttpHeaders.SET_COOKIE, clearAccess.toString());
-        headers.add(HttpHeaders.SET_COOKIE, clearUserid.toString());
-
-        return ResponseEntity.ok()
-                .headers(headers)
-                .body(Map.of("message", "logout success"));
+        return ResponseEntity.ok(Map.of("message", "logout success"));
     }
-
 
     @PutMapping("/api/user/introduction")
     public ResponseEntity<?> updateIntroduction(@RequestBody Map<String, String> req, Authentication authentication) {
@@ -335,25 +292,12 @@ public class UserRestController {
         userRepository.save(user);
 
         // 로그아웃 처리 (토큰, RT 삭제)
-        redisUtil.delete("RT:" + userid);
-        deleteCookie(response, JwtProperties.ACCESS_TOKEN_COOKIE_NAME);
-        deleteCookie(response, "userid");
+        refreshTokenService.revoke(userid);
+        AuthCookies.clear(response);
 
         return ResponseEntity.ok(Map.of(
                 "message", "비밀번호가 변경되었습니다. 다시 로그인해주세요."
         ));
-    }
-
-    private void deleteCookie(HttpServletResponse response, String name) {
-        ResponseCookie cookie = ResponseCookie.from(name, "")
-                .path("/")
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .maxAge(0)
-                .build();
-
-        response.addHeader("Set-Cookie", cookie.toString());
     }
 
     @Value("${profile.upload-dir}")
@@ -481,11 +425,9 @@ public class UserRestController {
 
     private void handleLogoutCleanup(String userid, HttpServletResponse response) {
         // Redis RT 삭제
-        redisUtil.delete("RT:" + userid);
-        // Access Token 쿠키 제거
-        clearCookie(response, JwtProperties.ACCESS_TOKEN_COOKIE_NAME);
-        // Userid 쿠키 제거
-        clearCookie(response, "userid");
+        refreshTokenService.revoke(userid);
+        // Access / Refresh Token 쿠키 제거
+        AuthCookies.clear(response);
         // SecurityContext 초기화 (세션 강제 해제)
         SecurityContextHolder.clearContext();
     }
@@ -543,14 +485,5 @@ public class UserRestController {
         }
 
         return null;
-    }
-
-    private void clearCookie(HttpServletResponse response, String name) {
-        Cookie cookie = new Cookie(name, null);
-        cookie.setPath("/");
-        cookie.setMaxAge(0);
-        cookie.setHttpOnly(true);
-        cookie.setSecure(false);
-        response.addCookie(cookie);
     }
 }
