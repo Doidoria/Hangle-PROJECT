@@ -44,19 +44,15 @@ public class UserDto {
 
 	//DTO->ENTITY
     // UserDto에서 password를 암호화하여 사용 하지 않는 이유 : 데이터를 저장하는 용도기 때문 (나중에 암호화 방식 변경 시 DTO까지 수정해야 함)
+	// 회원가입 전용: id, role, 본인 인증 여부처럼 권한과 관련된 값은 요청에서 받지 않는다
 	public User toEntity(){
 		return User.builder()
-                .id(this.id)
                 .username(this.username)
                 .userid(this.userid)
                 .password(this.password)
-                .role(this.role != null ? this.role : "ROLE_USER")
-                .introduction(this.introduction)
-                .profileImageUrl(this.profileImageUrl)
-                .provider(this.provider)
-                .providerId(this.providerId)
                 .phone(this.phone)
-                .isCertified(this.isCertified != null ? this.isCertified : false)
+                .role("ROLE_USER")
+                .isCertified(false)
                 .build();
 	}
 	//ENTITY->DTO

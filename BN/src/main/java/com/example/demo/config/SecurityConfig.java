@@ -100,6 +100,7 @@ public class SecurityConfig {
             // 유저 기능 (제출 등)
             auth.requestMatchers(HttpMethod.POST, "/api/competitions/{competitionId}/submit").hasAnyRole("USER","ADMIN","MANAGER");
             // 관리자 대회 권한 설정
+            auth.requestMatchers(HttpMethod.POST, "/api/competitions").hasAnyRole("ADMIN", "MANAGER");
             auth.requestMatchers(HttpMethod.PUT, "/api/competitions/**").hasAnyRole("ADMIN", "MANAGER");
             auth.requestMatchers(HttpMethod.DELETE, "/api/competitions/**").hasRole("ADMIN");
             auth.requestMatchers(HttpMethod.POST, "/api/user/logout").permitAll();
